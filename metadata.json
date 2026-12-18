@@ -1,0 +1,6 @@
+{
+  "name": "Ricks Clips",
+  "description": "AI-powered cinematic video production studio and multitrack scene editor.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
