@@ -1,6 +1,6 @@
 import { Download, Film, X } from 'lucide-react';
 import { useState } from 'react';
-import type { ExportArtifact } from '../lib/timeline';
+import { RENDER_PRESETS, type ExportArtifact, type RenderPresetId } from '../lib/timeline';
 
 interface ExportModalProps {
   open: boolean;
@@ -10,18 +10,8 @@ interface ExportModalProps {
   aspectRatio: string;
   sceneCount: number;
   onClose: () => void;
-  onStartExport: (format: ExportArtifact['format']) => Promise<void>;
+  onStartExport: (format: ExportArtifact['format'], presetId?: RenderPresetId) => Promise<void>;
 }
-
-const FORMATS: Array<{
-  id: ExportArtifact['format'];
-  detail: string;
-}> = [
-  { id: 'MP4 (4K H.265)', detail: '3840 × 2160 • Hardware encoded master' },
-  { id: 'ProRes 422 HQ', detail: '10-bit editing mezzanine container' },
-  { id: 'WebM VP9', detail: 'Web-optimized adaptive stream' },
-  { id: 'Project Manifest JSON', detail: 'Full scene prompts, timecodes & audio sync map' },
-];
 
 export function ExportModal({
   open,
@@ -33,17 +23,30 @@ export function ExportModal({
   onClose,
   onStartExport,
 }: ExportModalProps) {
-  const [selectedFormat, setSelectedFormat] =
-    useState<ExportArtifact['format']>('MP4 (4K H.265)');
+  const [selectedPreset, setSelectedPreset] = useState<RenderPresetId | 'manifest'>(
+    aspectRatio === '9:16' ? 'draft-720x1280' : 'draft-1280x720'
+  );
   const [submitting, setSubmitting] = useState(false);
+  const [errorText, setErrorText] = useState<string | null>(null);
 
   if (!open) return null;
 
   const handleConfirm = async () => {
     setSubmitting(true);
+    setErrorText(null);
     try {
-      await onStartExport(selectedFormat);
+      if (selectedPreset === 'manifest') {
+        await onStartExport('Project Manifest JSON');
+      } else {
+        const fmt: ExportArtifact['format'] =
+          selectedPreset.includes('1080x1920') || selectedPreset.includes('720x1280')
+            ? 'MP4 (Shorts 9:16)'
+            : 'MP4 (H.264 1080p)';
+        await onStartExport(fmt, selectedPreset);
+      }
       onClose();
+    } catch (err) {
+      setErrorText(err instanceof Error ? err.message : 'Export failed to start.');
     } finally {
       setSubmitting(false);
     }
@@ -56,12 +59,12 @@ export function ExportModal({
       aria-labelledby="export-modal-title"
       className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
     >
-      <div className="w-full max-w-[440px] bg-[#17181D] border border-[#2C2E39] rounded-lg shadow-2xl overflow-hidden">
+      <div className="w-full max-w-[460px] bg-[#17181D] border border-[#2C2E39] rounded-lg shadow-2xl overflow-hidden">
         <div className="px-4 py-3 border-b border-[#292A32] flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Film className="w-4 h-4 text-[#9560F5]" />
             <h2 id="export-modal-title" className="text-[13.5px] font-semibold text-white">
-              Export Video
+              Render &amp; Export Real MP4
             </h2>
           </div>
           <button
@@ -75,6 +78,11 @@ export function ExportModal({
         </div>
 
         <div className="p-4 space-y-3">
+          {errorText && (
+            <div className="p-2.5 rounded-md bg-red-500/10 border border-red-500/35 text-[11.5px] text-red-300">
+              {errorText}
+            </div>
+          )}
           <div className="p-2.5 rounded-md bg-[#121318] border border-[#262832] flex items-center justify-between text-[11.5px]">
             <span className="text-[#E5E7EB] font-medium truncate">{projectTitle}</span>
             <span className="text-[#8B8E98] font-mono-tabular shrink-0">
@@ -84,26 +92,40 @@ export function ExportModal({
 
           <div className="space-y-1.5">
             <span className="block text-[11px] font-medium text-[#9CA3AF]">
-              Delivery Format
+              Render Preset (FFmpeg H.264 + AAC + ASS Subtitles + QC)
             </span>
-            {FORMATS.map((fmt) => {
-              const active = selectedFormat === fmt.id;
+            {RENDER_PRESETS.map((p) => {
+              const active = selectedPreset === p.id;
               return (
                 <button
-                  key={fmt.id}
+                  key={p.id}
                   type="button"
-                  onClick={() => setSelectedFormat(fmt.id)}
+                  onClick={() => setSelectedPreset(p.id)}
                   className={`w-full text-left px-3 py-2 rounded-md border transition-colors ${
                     active
                       ? 'bg-[#221B35] border-[#9560F5]/70 text-white'
                       : 'bg-[#121318] border-[#292A32] text-[#D1D5DB] hover:border-[#3A3D4A]'
                   }`}
                 >
-                  <div className="text-[12px] font-medium">{fmt.id}</div>
-                  <div className="text-[10.5px] text-[#8B8E98]">{fmt.detail}</div>
+                  <div className="text-[12px] font-medium">{p.label}</div>
+                  <div className="text-[10.5px] text-[#8B8E98]">
+                    {p.aspectRatio} • Real Three.js 3D frame render &amp; 4×3 contact sheet
+                  </div>
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => setSelectedPreset('manifest')}
+              className={`w-full text-left px-3 py-2 rounded-md border transition-colors ${
+                selectedPreset === 'manifest'
+                  ? 'bg-[#221B35] border-[#9560F5]/70 text-white'
+                  : 'bg-[#121318] border-[#292A32] text-[#D1D5DB] hover:border-[#3A3D4A]'
+              }`}
+            >
+              <div className="text-[12px] font-medium">Project Manifest JSON</div>
+              <div className="text-[10.5px] text-[#8B8E98]">Full scene prompts, 3D rigs, timecodes &amp; audio sync map</div>
+            </button>
           </div>
         </div>
 
@@ -122,7 +144,7 @@ export function ExportModal({
             className="h-[32px] px-3.5 rounded-md bg-[#8E55F6] hover:bg-[#9C69F8] disabled:opacity-60 text-white text-[12px] font-medium flex items-center gap-1.5"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>{submitting ? 'Starting Export...' : 'Start Export'}</span>
+            <span>{submitting ? 'Starting Render...' : 'Start Real Export'}</span>
           </button>
         </div>
       </div>

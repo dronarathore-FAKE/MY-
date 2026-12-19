@@ -17,6 +17,7 @@ import type {
 
 interface TopBarProps {
   projectTitle: string;
+  isDemoProject?: boolean;
   projects: ProjectSummary[];
   onSwitchProject: (projectId: string) => void;
   activeSection: StudioSection;
@@ -26,6 +27,7 @@ interface TopBarProps {
   matchingScenes: Scene[];
   onJumpToScene: (sceneId: string) => void;
   activeJob?: StudioJob;
+  activeAgentLabel?: string;
   onOpenExportModal: () => void;
   onTriggerRender: () => void;
   isRenderingRequest: boolean;
@@ -35,6 +37,7 @@ interface TopBarProps {
 
 const SECONDARY_TABS: Array<{ id: StudioSection; label: string }> = [
   { id: 'overview', label: 'Overview' },
+  { id: 'audio-to-video', label: 'Audio → Video' },
   { id: 'research', label: 'AI Research' },
   { id: 'script', label: 'Script Studio' },
   { id: 'voice', label: 'Voice Studio' },
@@ -46,6 +49,7 @@ const SECONDARY_TABS: Array<{ id: StudioSection; label: string }> = [
 const SECTION_TITLES: Record<StudioSection, string> = {
   overview: 'Overview',
   projects: 'My Projects',
+  'audio-to-video': 'Audio to Video',
   research: 'AI Research',
   script: 'Script Studio',
   voice: 'Voice Studio',
@@ -57,6 +61,7 @@ const SECTION_TITLES: Record<StudioSection, string> = {
 
 export function TopBar({
   projectTitle,
+  isDemoProject,
   projects,
   onSwitchProject,
   activeSection,
@@ -66,6 +71,7 @@ export function TopBar({
   matchingScenes,
   onJumpToScene,
   activeJob,
+  activeAgentLabel,
   onOpenExportModal,
   onTriggerRender,
   isRenderingRequest,
@@ -101,6 +107,11 @@ export function TopBar({
             title="Switch active project"
           >
             <span className="truncate">{projectTitle}</span>
+            {isDemoProject && (
+              <span className="px-1.5 py-0.5 rounded bg-[#232530] text-[9.5px] text-[#9CA3AF] border border-[#323442]">
+                Demo
+              </span>
+            )}
             <ChevronDown className="w-3 h-3 text-[#6B6E78] shrink-0" />
           </button>
           <span className="text-[#4B4E5A] shrink-0" aria-hidden="true">
@@ -203,7 +214,9 @@ export function TopBar({
           >
             <span
               className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                activeJob ? 'bg-[#9560F5]' : 'bg-[#6B7280]'
+                activeJob || (activeAgentLabel && !activeAgentLabel.toLowerCase().includes('idle'))
+                  ? 'bg-[#9560F5]'
+                  : 'bg-[#6B7280]'
               }`}
               aria-hidden="true"
             />
@@ -212,6 +225,10 @@ export function TopBar({
               <span className="text-[#E5E7EB] font-medium font-mono-tabular">
                 Working <span className="text-[#6B6E78]">•</span> {activeJob.title} (
                 {activeJob.progress}%)
+              </span>
+            ) : activeAgentLabel ? (
+              <span className="text-[#E5E7EB] font-medium truncate max-w-[200px]">
+                {activeAgentLabel}
               </span>
             ) : (
               <span className="text-[#9CA3AF]">Idle • Studio Ready</span>

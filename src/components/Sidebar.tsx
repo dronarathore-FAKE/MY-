@@ -55,6 +55,7 @@ export function Sidebar({
   }> = [
     { id: 'overview', label: 'Overview', icon: Home },
     { id: 'projects', label: `My Projects (${projectCount})`, icon: Folder },
+    { id: 'audio-to-video', label: 'Audio to Video', icon: Sparkles },
     { id: 'research', label: 'AI Research', icon: Search },
     { id: 'script', label: 'Script Studio', icon: FileText },
     { id: 'voice', label: 'Voice Studio', icon: Mic },

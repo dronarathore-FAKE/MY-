@@ -151,6 +151,8 @@ export const INITIAL_PROJECT_DETAIL: ProjectDetail = {
   updatedAt: '2026-12-18T06:51:00Z',
   thumbnailUrl: SCENE_IMAGES.scene04,
   status: 'In Production',
+  isDemo: true,
+  language: 'english',
   backgroundMusic: {
     filename: 'Ambient Mars Cinematic.mp3',
     durationSec: 135,
@@ -182,32 +184,6 @@ export const INITIAL_PROJECT_DETAIL: ProjectDetail = {
   scenes: INITIAL_MARS_SCENES,
 };
 
-const EXTRA_PROJECT_TITLES = [
-  'Orbital Tether: Phase II',
-  'Deep Ocean Bioluminescence',
-  'Tokyo Neon Transit 2045',
-  'Europa Subglacial Probe',
-  'Alpine Hydropower Chronicles',
-  'Quantum Foundry Documentary',
-  'Sahara Solar Array Dawn',
-  'Titan Methane Shoreline',
-  'Nordic Architecture Monograph',
-  'High-Speed Maglev Corridor',
-  'Redwood Canopy Acoustic Study',
-  'Lunar South Pole Basecamp',
-  'Venetian Lagoon Restoration',
-  'Fusion Tokamak Ignition',
-  'Patagonia Wind Horizon',
-  'Kyoto Timber Craftsmanship',
-  'Suborbital Freight Launch',
-  'Atacama Radio Observatory',
-  'Icelandic Geothermal Grid',
-  'Deep Space Relay Seven',
-  'Coral Reef Acoustic Rebirth',
-  'Zero-G Metallurgy Lab',
-  'Antarctic Ice Core Archive',
-];
-
 export const INITIAL_PROJECTS_LIST: ProjectSummary[] = [
   {
     id: INITIAL_PROJECT_DETAIL.id,
@@ -221,70 +197,24 @@ export const INITIAL_PROJECTS_LIST: ProjectSummary[] = [
     updatedAt: INITIAL_PROJECT_DETAIL.updatedAt,
     thumbnailUrl: INITIAL_PROJECT_DETAIL.thumbnailUrl,
     status: INITIAL_PROJECT_DETAIL.status,
+    isDemo: true,
+    language: 'english',
   },
-  ...EXTRA_PROJECT_TITLES.map((title, idx) => {
-    const thumbKeys = [
-      SCENE_IMAGES.scene01,
-      SCENE_IMAGES.scene02,
-      SCENE_IMAGES.scene03,
-      SCENE_IMAGES.scene05,
-      SCENE_IMAGES.scene06,
-    ];
-    return {
-      id: `proj-${String(idx + 2).padStart(2, '0')}`,
-      title,
-      workspace: idx % 3 === 0 ? 'Commercial Lab • V2' : 'Personal Studio • V2',
-      resolution: idx % 4 === 0 ? '4K' : '1080p',
-      fps: 24,
-      aspectRatio: '16:9',
-      totalDurationSec: 64 + (idx % 6) * 14,
-      sceneCount: 4 + (idx % 4),
-      updatedAt: `2026-12-${String(Math.max(1, 17 - (idx % 15))).padStart(2, '0')}T10:15:00Z`,
-      thumbnailUrl: thumbKeys[idx % thumbKeys.length],
-      status: (idx % 3 === 0 ? 'Exported' : idx % 2 === 0 ? 'Draft' : 'In Production') as ProjectSummary['status'],
-    };
-  }),
 ];
 
-export const INITIAL_JOBS: StudioJob[] = [
-  {
-    id: 'job-scene-04-init',
-    projectId: 'mars-colony',
-    sceneId: 'scene-04',
-    type: 'synthesis',
-    title: 'Scene 04 Synthesis',
-    taskDetail: 'Rendering Scene 04',
-    nextTask: 'Syncing audio track scene 05',
-    progress: 78,
-    etaSeconds: 12,
-    status: 'running',
-    createdAt: '2026-12-18T06:52:40Z',
-    dismissed: false,
-  },
-];
+export const INITIAL_JOBS: StudioJob[] = [];
 
 export const INITIAL_EXPORTS: ExportArtifact[] = [
   {
-    id: 'exp-01',
+    id: 'exp-demo-manifest',
     projectId: 'mars-colony',
     projectTitle: 'The Future of Mars Colony',
-    filename: 'Mars_Colony_RoughCut_v3.mp4',
-    format: 'MP4 (4K H.265)',
-    resolution: '3840 × 2160 • 24fps',
-    sizeMb: 842.4,
-    durationSec: 72,
-    createdAt: '2026-12-17T21:14:00Z',
-    status: 'Ready',
-  },
-  {
-    id: 'exp-02',
-    projectId: 'mars-colony',
-    projectTitle: 'The Future of Mars Colony',
-    filename: 'Mars_Colony_Timeline_Manifest.json',
+    versionNumber: 1,
+    filename: 'Mars_Colony_Demo_Manifest.json',
     format: 'Project Manifest JSON',
     resolution: '4K • 24fps • 16:9',
-    sizeMb: 0.4,
-    durationSec: 135,
+    sizeMb: 0.04,
+    durationSec: 72,
     createdAt: '2026-12-18T05:30:00Z',
     status: 'Ready',
   },

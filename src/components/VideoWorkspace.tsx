@@ -1,5 +1,7 @@
 import {
+  Box,
   FastForward,
+  Film,
   Maximize2,
   Minimize2,
   Pause,
@@ -13,8 +15,9 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
-import { formatTimecodeFrames, type Scene } from '../lib/timeline';
+import { useEffect, useRef, useState } from 'react';
+import { RicksStageRenderer } from '../engine/stageRenderer';
+import { formatTimecodeFrames, type ExportArtifact, type Scene } from '../lib/timeline';
 
 interface VideoWorkspaceProps {
   scene: Scene;
@@ -28,6 +31,7 @@ interface VideoWorkspaceProps {
   volume: number;
   isMuted: boolean;
   inspectorCollapsed: boolean;
+  renderedExport?: ExportArtifact;
   onTogglePlay: () => void;
   onSeek: (timeSec: number) => void;
   onPrevScene: () => void;
@@ -50,6 +54,7 @@ export function VideoWorkspace({
   volume,
   isMuted,
   inspectorCollapsed,
+  renderedExport,
   onTogglePlay,
   onSeek,
   onPrevScene,
@@ -61,20 +66,97 @@ export function VideoWorkspace({
 }: VideoWorkspaceProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const rendererRef = useRef<RicksStageRenderer | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const lastAudioSceneRef = useRef<string | null>(null);
+
   const [showSafeGuides, setShowSafeGuides] = useState(false);
   const [showSubtitles, setShowSubtitles] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showVolumePopover, setShowVolumePopover] = useState(false);
+  const [previewOverride, setPreviewOverride] = useState<'auto' | '3d' | 'mp4'>('auto');
 
   const safeTotal = Math.max(1, totalDurationSec);
   const progressPct = Math.min(100, Math.max(0, (currentTime / safeTotal) * 100));
 
-  // Compute subtle real-time camera motion transform within the active scene
+  const effectiveMode: '3d' | 'image' | 'mp4' =
+    previewOverride === 'mp4' && renderedExport?.videoUrl
+      ? 'mp4'
+      : previewOverride === '3d'
+        ? '3d'
+        : scene.renderMode === '3d'
+          ? '3d'
+          : 'image';
+
+  // Mount Three.js stage renderer once for 3D stick-figure preview
+  useEffect(() => {
+    if (effectiveMode !== '3d') {
+      if (rendererRef.current) {
+        rendererRef.current.dispose();
+        rendererRef.current = null;
+      }
+      return;
+    }
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const stage = new RicksStageRenderer(canvas);
+    rendererRef.current = stage;
+
+    const resizeObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const w = Math.max(320, Math.round(entry.contentRect.width));
+        const h = Math.max(180, Math.round(entry.contentRect.height));
+        stage.setSize(w, h);
+        stage.renderScene(scene, currentTime, isPlaying ? 0.6 : 0.2);
+      }
+    });
+    resizeObserver.observe(canvas);
+
+    return () => {
+      resizeObserver.disconnect();
+      stage.dispose();
+      rendererRef.current = null;
+    };
+  }, [effectiveMode]);
+
+  // Render live 3D frame whenever scene or time changes
+  useEffect(() => {
+    if (effectiveMode !== '3d' || !rendererRef.current || !canvasRef.current) return;
+    const rect = canvasRef.current.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      rendererRef.current.setSize(rect.width, rect.height);
+    }
+    const mouth = isPlaying ? 0.25 + Math.abs(Math.sin(currentTime * 11.4)) * 0.65 : 0.22;
+    rendererRef.current.renderScene(scene, currentTime, mouth);
+  }, [effectiveMode, scene, currentTime, isPlaying]);
+
+  // Sync real scene WAV audio during preview playback
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.volume = isMuted ? 0 : volume;
+  }, [volume, isMuted]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (!isPlaying || effectiveMode === 'mp4' || !scene.audioUrl) {
+      audio.pause();
+      return;
+    }
+    if (lastAudioSceneRef.current !== `${scene.id}:${scene.audioUrl}`) {
+      lastAudioSceneRef.current = `${scene.id}:${scene.audioUrl}`;
+      audio.src = scene.audioUrl;
+      audio.currentTime = Math.max(0, currentTime - scene.startSec);
+    }
+    void audio.play().catch(() => {
+      // Autoplay blocked until interaction
+    });
+  }, [isPlaying, scene.id, scene.audioUrl, scene.startSec, currentTime, effectiveMode]);
+
   const sceneSpan = Math.max(1, scene.endSec - scene.startSec);
-  const sceneLocalProgress = Math.min(
-    1,
-    Math.max(0, (currentTime - scene.startSec) / sceneSpan)
-  );
+  const sceneLocalProgress = Math.min(1, Math.max(0, (currentTime - scene.startSec) / sceneSpan));
 
   let cameraTransform = 'scale(1.02)';
   if (scene.cameraMovement === 'Zoom in slow') {
@@ -101,13 +183,9 @@ export function VideoWorkspace({
     const el = stageRef.current;
     if (!el) return;
     if (!document.fullscreenElement) {
-      el.requestFullscreen?.().then(() => setIsFullscreen(true)).catch(() => {
-        setIsFullscreen((v) => !v);
-      });
+      el.requestFullscreen?.().then(() => setIsFullscreen(true)).catch(() => setIsFullscreen((v) => !v));
     } else {
-      document.exitFullscreen?.().then(() => setIsFullscreen(false)).catch(() => {
-        setIsFullscreen(false);
-      });
+      document.exitFullscreen?.().then(() => setIsFullscreen(false)).catch(() => setIsFullscreen(false));
     }
   };
 
@@ -116,6 +194,8 @@ export function VideoWorkspace({
       aria-label="Video preview workspace"
       className="flex-1 min-w-0 bg-[#101114] flex flex-col items-center justify-center px-4 py-2 overflow-hidden relative"
     >
+      <audio ref={audioRef} preload="auto" />
+
       {inspectorCollapsed && (
         <button
           type="button"
@@ -133,20 +213,33 @@ export function VideoWorkspace({
           isFullscreen ? 'max-w-none h-full justify-center bg-[#090A0D] p-4' : 'max-w-[770px]'
         }`}
       >
-        {/* 16:9 Cinema Frame */}
         <div
-          onClick={onTogglePlay}
+          onClick={effectiveMode === 'mp4' ? undefined : onTogglePlay}
           className="relative w-full aspect-video bg-[#08090C] overflow-hidden rounded-t-[4px] border border-[#23242C] cursor-pointer group"
         >
-          <img
-            src={scene.thumbnailUrl}
-            alt={`Scene ${scene.number}: ${scene.title}`}
-            referrerPolicy="no-referrer"
-            style={{ transform: cameraTransform }}
-            className="w-full h-full object-cover transition-transform duration-150 ease-out select-none"
-          />
+          {effectiveMode === 'mp4' && renderedExport?.videoUrl ? (
+            <video
+              key={renderedExport.id}
+              src={renderedExport.videoUrl}
+              controls
+              className="w-full h-full object-contain bg-black"
+            />
+          ) : effectiveMode === '3d' ? (
+            <canvas
+              ref={canvasRef}
+              data-testid="ricks-3d-preview-canvas"
+              className="w-full h-full block"
+            />
+          ) : (
+            <img
+              src={scene.thumbnailUrl}
+              alt={`Scene ${scene.number}: ${scene.title}`}
+              referrerPolicy="no-referrer"
+              style={{ transform: cameraTransform }}
+              className="w-full h-full object-cover transition-transform duration-150 ease-out select-none"
+            />
+          )}
 
-          {/* Subtle Safe Frame Guide Overlay (toggleable) */}
           {showSafeGuides && (
             <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
               <div className="w-[90%] h-[90%] border border-dashed border-white/25 relative">
@@ -155,19 +248,16 @@ export function VideoWorkspace({
             </div>
           )}
 
-          {/* Subtle Subtitle Overlay when playing or CC enabled */}
-          {(isPlaying || showSubtitles) && scene.subtitleText && (
+          {(isPlaying || showSubtitles) && (scene.romanSubtitleText || scene.subtitleText) && effectiveMode !== 'mp4' && (
             <div className="absolute bottom-3 left-6 right-6 flex justify-center pointer-events-none">
               <p className="px-3 py-1 rounded bg-black/75 text-white text-[12px] text-center max-w-[85%] leading-snug">
-                {scene.subtitleText}
+                {scene.subtitleText || scene.romanSubtitleText}
               </p>
             </div>
           )}
         </div>
 
-        {/* Transport & Scrubber Bar */}
         <div className="bg-[#121318] border-x border-b border-[#23242C] rounded-b-[4px] px-3 pt-2.5 pb-2">
-          {/* Scrub Track */}
           <div
             ref={progressRef}
             role="slider"
@@ -193,26 +283,19 @@ export function VideoWorkspace({
             }}
             className="h-1.5 w-full bg-[#2B2D37] rounded-full relative cursor-pointer group"
           >
-            <div
-              className="h-full bg-[#8E55F6] rounded-full"
-              style={{ width: `${progressPct}%` }}
-            />
+            <div className="h-full bg-[#8E55F6] rounded-full" style={{ width: `${progressPct}%` }} />
             <div
               className="w-2.5 h-2.5 rounded-full bg-[#A57AFF] ring-2 ring-[#121318] absolute top-1/2 -translate-y-1/2 -translate-x-1/2 transition-transform group-hover:scale-125"
               style={{ left: `${progressPct}%` }}
             />
           </div>
 
-          {/* Controls Row */}
           <div className="mt-2 flex items-center justify-between gap-3">
-            {/* Left: Timecode + Specs */}
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
               <span className="font-mono-tabular text-[11.5px] text-[#E5E7EB] whitespace-nowrap">
                 {formatTimecodeFrames(currentTime, fps)}{' '}
                 <span className="text-[#6B6E78]">/</span>{' '}
-                <span className="text-[#8B8E98]">
-                  {formatTimecodeFrames(safeTotal, fps)}
-                </span>
+                <span className="text-[#8B8E98]">{formatTimecodeFrames(safeTotal, fps)}</span>
               </span>
               <span className="text-[11px] text-[#8B8E98] whitespace-nowrap hidden sm:inline">
                 {resolution} <span className="text-[#4B4E5A]">•</span> {fps}fps{' '}
@@ -224,9 +307,7 @@ export function VideoWorkspace({
                 title="Toggle broadcast safe guides"
                 aria-label="Toggle broadcast safe guides"
                 className={`p-1 rounded transition-colors ${
-                  showSafeGuides
-                    ? 'text-[#9560F5] bg-[#9560F5]/15'
-                    : 'text-[#6B6E78] hover:text-[#E5E7EB]'
+                  showSafeGuides ? 'text-[#9560F5] bg-[#9560F5]/15' : 'text-[#6B6E78] hover:text-[#E5E7EB]'
                 }`}
               >
                 <RectangleHorizontal className="w-3.5 h-3.5" />
@@ -237,16 +318,43 @@ export function VideoWorkspace({
                 title="Toggle subtitle preview overlay"
                 aria-label="Toggle subtitle preview overlay"
                 className={`px-1 py-0.5 rounded text-[10px] font-semibold transition-colors ${
-                  showSubtitles
-                    ? 'text-[#9560F5] bg-[#9560F5]/15'
-                    : 'text-[#6B6E78] hover:text-[#E5E7EB]'
+                  showSubtitles ? 'text-[#9560F5] bg-[#9560F5]/15' : 'text-[#6B6E78] hover:text-[#E5E7EB]'
                 }`}
               >
                 CC
               </button>
+              <button
+                type="button"
+                onClick={() => setPreviewOverride((m) => (m === '3d' ? 'auto' : '3d'))}
+                title="Toggle live Three.js 3D stick-figure preview"
+                aria-label="Toggle 3D stage preview"
+                className={`px-1.5 py-0.5 rounded text-[10px] font-medium flex items-center gap-1 transition-colors ${
+                  effectiveMode === '3d'
+                    ? 'text-[#A57AFF] bg-[#9560F5]/15'
+                    : 'text-[#6B6E78] hover:text-[#E5E7EB]'
+                }`}
+              >
+                <Box className="w-3 h-3" />
+                <span>3D</span>
+              </button>
+              {renderedExport?.videoUrl && (
+                <button
+                  type="button"
+                  onClick={() => setPreviewOverride((m) => (m === 'mp4' ? 'auto' : 'mp4'))}
+                  title="Play rendered MP4 output"
+                  aria-label="Play rendered MP4 output"
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-medium flex items-center gap-1 transition-colors ${
+                    effectiveMode === 'mp4'
+                      ? 'text-emerald-300 bg-emerald-500/15'
+                      : 'text-[#6B6E78] hover:text-[#E5E7EB]'
+                  }`}
+                >
+                  <Film className="w-3 h-3" />
+                  <span>MP4</span>
+                </button>
+              )}
             </div>
 
-            {/* Center: Transport Controls */}
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -273,11 +381,7 @@ export function VideoWorkspace({
                 title={isPlaying ? 'Pause' : 'Play'}
                 className="w-8 h-7 rounded hover:bg-[#232530] flex items-center justify-center text-white transition-colors"
               >
-                {isPlaying ? (
-                  <Pause className="w-4 h-4 fill-current" />
-                ) : (
-                  <Play className="w-4 h-4 fill-current" />
-                )}
+                {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
               </button>
               <button
                 type="button"
@@ -299,7 +403,6 @@ export function VideoWorkspace({
               </button>
             </div>
 
-            {/* Right: Volume, Fullscreen, Loop */}
             <div className="flex items-center gap-1.5 relative">
               <div className="relative flex items-center">
                 <button
@@ -310,11 +413,7 @@ export function VideoWorkspace({
                   title={isMuted ? 'Unmute' : 'Mute'}
                   className="w-7 h-7 rounded hover:bg-[#1E2028] flex items-center justify-center text-[#9CA3AF] hover:text-white transition-colors"
                 >
-                  {isMuted || volume === 0 ? (
-                    <VolumeX className="w-3.5 h-3.5" />
-                  ) : (
-                    <Volume2 className="w-3.5 h-3.5" />
-                  )}
+                  {isMuted || volume === 0 ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
                 </button>
                 {showVolumePopover && (
                   <div
@@ -344,11 +443,7 @@ export function VideoWorkspace({
                 title="Fullscreen"
                 className="w-7 h-7 rounded hover:bg-[#1E2028] flex items-center justify-center text-[#9CA3AF] hover:text-white transition-colors"
               >
-                {isFullscreen ? (
-                  <Minimize2 className="w-3.5 h-3.5" />
-                ) : (
-                  <Maximize2 className="w-3.5 h-3.5" />
-                )}
+                {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
               </button>
 
               <button
@@ -357,9 +452,7 @@ export function VideoWorkspace({
                 aria-label="Toggle loop playback"
                 title="Loop playback"
                 className={`w-7 h-7 rounded flex items-center justify-center transition-colors ${
-                  isLooping
-                    ? 'text-[#9560F5] bg-[#9560F5]/15'
-                    : 'text-[#9CA3AF] hover:text-white hover:bg-[#1E2028]'
+                  isLooping ? 'text-[#9560F5] bg-[#9560F5]/15' : 'text-[#9CA3AF] hover:text-white hover:bg-[#1E2028]'
                 }`}
               >
                 <Repeat className="w-3.5 h-3.5" />

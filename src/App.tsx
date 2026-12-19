@@ -17,10 +17,12 @@ import {
 import {
   filterScenes,
   findSceneAtTime,
+  type AutonomousAgentState,
   type ExportArtifact,
   type NotificationItem,
   type ProjectDetail,
   type ProjectSummary,
+  type RenderPresetId,
   type Scene,
   type StudioJob,
   type StudioSection,
@@ -36,6 +38,7 @@ export default function App() {
   const [projects, setProjects] = useState<ProjectSummary[]>(INITIAL_PROJECTS_LIST);
   const [project, setProject] = useState<ProjectDetail>(INITIAL_PROJECT_DETAIL);
   const [selectedSceneId, setSelectedSceneId] = useState<string>('scene-04');
+  const [agentState, setAgentState] = useState<AutonomousAgentState | undefined>(undefined);
 
   // Start playhead right at 00:34:12 (34.5s) inside Scene 04, matching reference
   const [currentTime, setCurrentTime] = useState<number>(34.5);
@@ -57,13 +60,14 @@ export default function App() {
 
   const lastTickRef = useRef<number | null>(null);
 
-  const fetchProjectAndStudio = useCallback(async (projectId: string) => {
+  const fetchProjectAndStudio = useCallback(async (projectId: string, preserveSelection = false) => {
     try {
-      const [studioRes, projRes, exportsRes, jobsRes] = await Promise.all([
+      const [studioRes, projRes, exportsRes, jobsRes, agentRes] = await Promise.all([
         fetch('/api/studio'),
         fetch(`/api/projects/${projectId}`),
         fetch('/api/exports'),
         fetch('/api/jobs'),
+        fetch(`/api/projects/${projectId}/agent`),
       ]);
       if (studioRes.ok) {
         const sData = await studioRes.json();
@@ -77,11 +81,13 @@ export default function App() {
         const pData = await projRes.json();
         if (pData.project) {
           setProject(pData.project);
-          const hasScene04 = pData.project.scenes.find((s: Scene) => s.id === 'scene-04');
-          const firstScene = hasScene04 ?? pData.project.scenes[0];
-          if (firstScene) {
-            setSelectedSceneId(firstScene.id);
-            setCurrentTime(firstScene.id === 'scene-04' ? 34.5 : firstScene.startSec);
+          if (!preserveSelection) {
+            const hasScene04 = pData.project.scenes.find((s: Scene) => s.id === 'scene-04');
+            const firstScene = hasScene04 ?? pData.project.scenes[0];
+            if (firstScene) {
+              setSelectedSceneId(firstScene.id);
+              setCurrentTime(firstScene.id === 'scene-04' ? 34.5 : firstScene.startSec);
+            }
           }
         }
       }
@@ -94,35 +100,76 @@ export default function App() {
         if (Array.isArray(jData.jobs)) setJobs(jData.jobs);
         if (Array.isArray(jData.notifications)) setNotifications(jData.notifications);
       }
+      if (agentRes.ok) {
+        const aData = await agentRes.json();
+        if (aData.agent) setAgentState(aData.agent);
+      }
     } catch {
       // Initial seed state remains available if offline
     }
   }, []);
 
+  const refreshAgentState = useCallback(async (projectId: string) => {
+    try {
+      const res = await fetch(`/api/projects/${projectId}/agent`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.agent) setAgentState(data.agent);
+      }
+    } catch {
+      // Ignore transient poll errors
+    }
+  }, []);
+
   useEffect(() => {
-    fetchProjectAndStudio('mars-colony');
+    void fetchProjectAndStudio('mars-colony');
   }, [fetchProjectAndStudio]);
 
-  // Poll real backend job state
+  const isAgentActive = Boolean(
+    agentState &&
+      [
+        'researching',
+        'writing_script',
+        'planning_scenes',
+        'generating_voice',
+        'rendering_video',
+        'quality_checking',
+      ].includes(agentState.status)
+  );
+
+  // Poll real backend job & agent state
   useEffect(() => {
-    const hasRunning = jobs.some(
-      (j) => j.status === 'running' || j.status === 'queued'
-    );
+    const hasRunning =
+      isAgentActive || jobs.some((j) => j.status === 'running' || j.status === 'queued');
     const intervalMs = hasRunning ? 1200 : 4000;
     const timer = window.setInterval(async () => {
       try {
-        const res = await fetch('/api/jobs');
-        if (res.ok) {
-          const data = await res.json();
+        const [jobsRes, agentRes] = await Promise.all([
+          fetch('/api/jobs'),
+          fetch(`/api/projects/${project.id}/agent`),
+        ]);
+        if (jobsRes.ok) {
+          const data = await jobsRes.json();
           if (Array.isArray(data.jobs)) setJobs(data.jobs);
           if (Array.isArray(data.notifications)) setNotifications(data.notifications);
           if (typeof data.storageUsedGb === 'number') setStorageUsedGb(data.storageUsedGb);
         }
+        if (agentRes.ok) {
+          const aData = await agentRes.json();
+          if (aData.agent) setAgentState(aData.agent);
+        }
         if (hasRunning) {
-          const expRes = await fetch('/api/exports');
+          const [expRes, projRes] = await Promise.all([
+            fetch('/api/exports'),
+            fetch(`/api/projects/${project.id}`),
+          ]);
           if (expRes.ok) {
             const expData = await expRes.json();
             if (Array.isArray(expData.exports)) setExports(expData.exports);
+          }
+          if (projRes.ok) {
+            const pData = await projRes.json();
+            if (pData.project) setProject(pData.project);
           }
         }
       } catch {
@@ -131,7 +178,7 @@ export default function App() {
     }, intervalMs);
 
     return () => window.clearInterval(timer);
-  }, [jobs]);
+  }, [jobs, isAgentActive, project.id]);
 
   const activeScene = useMemo(() => {
     return (
@@ -163,6 +210,19 @@ export default function App() {
     () => jobs.filter((j) => j.status === 'running' || j.status === 'queued').length,
     [jobs]
   );
+
+  const renderedExportForProject = useMemo(
+    () => exports.find((e) => e.projectId === project.id && e.status === 'Ready' && Boolean(e.videoUrl)),
+    [exports, project.id]
+  );
+
+  const activeAgentLabel = useMemo(() => {
+    if (!agentState || agentState.status === 'idle') return 'Idle • Studio Ready';
+    if (agentState.status === 'completed') return 'Completed • MP4 Ready';
+    if (agentState.status === 'awaiting_topic_approval') return 'Gate • Select Topic';
+    if (agentState.status === 'awaiting_script_approval') return 'Gate • Approve Script';
+    return `${agentState.status.replace(/_/g, ' ')} (${agentState.progress}%)`;
+  }, [agentState]);
 
   const sequenceDurationSec = useMemo(() => {
     const lastEnd =
@@ -287,7 +347,9 @@ export default function App() {
       if (data.job) {
         setJobs((prev) => [data.job, ...prev]);
       }
-      if (data.scene) {
+      if (data.project) {
+        setProject(data.project);
+      } else if (data.scene) {
         setProject((prev) => ({
           ...prev,
           scenes: prev.scenes.map((s) => (s.id === sceneId ? data.scene : s)),
@@ -311,32 +373,45 @@ export default function App() {
   const handleTriggerRender = async () => {
     setIsRenderingRequest(true);
     try {
+      const presetId: RenderPresetId =
+        project.aspectRatio === '9:16' ? 'draft-720x1280' : 'draft-1280x720';
       const res = await fetch(`/api/projects/${project.id}/render`, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ presetId }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.job) setJobs((prev) => [data.job, ...prev]);
-        if (data.project) setProject(data.project);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to start render');
       }
+      const data = await res.json();
+      if (data.job) setJobs((prev) => [data.job, ...prev]);
+      if (data.project) setProject(data.project);
+      setActiveSection('exports');
     } finally {
       setIsRenderingRequest(false);
     }
   };
 
-  const handleStartExport = async (format: ExportArtifact['format']) => {
+  const handleStartExport = async (
+    format: ExportArtifact['format'],
+    presetId?: RenderPresetId
+  ) => {
     const res = await fetch(`/api/projects/${project.id}/export`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ format }),
+      body: JSON.stringify({ format, presetId }),
     });
-    if (res.ok) {
-      const data = await res.json();
-      if (data.job) setJobs((prev) => [data.job, ...prev]);
-      if (data.exportArtifact) {
-        setExports((prev) => [data.exportArtifact, ...prev]);
-      }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Export failed (HTTP ${res.status})`);
     }
+    if (data.job) setJobs((prev) => [data.job, ...prev]);
+    if (data.exportArtifact) {
+      setExports((prev) => [data.exportArtifact, ...prev]);
+    }
+    // Navigate directly to Exports so the user immediately sees live render progress & download
+    setActiveSection('exports');
   };
 
   const handleDismissJobToast = async (jobId: string) => {
@@ -398,6 +473,7 @@ export default function App() {
       <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
         <TopBar
           projectTitle={project.title}
+          isDemoProject={project.isDemo}
           projects={projects}
           onSwitchProject={handleSwitchProject}
           activeSection={activeSection}
@@ -410,6 +486,7 @@ export default function App() {
             if (target) handleSelectScene(target);
           }}
           activeJob={activeJob}
+          activeAgentLabel={activeAgentLabel}
           onOpenExportModal={() => setExportModalOpen(true)}
           onTriggerRender={handleTriggerRender}
           isRenderingRequest={isRenderingRequest}
@@ -433,6 +510,7 @@ export default function App() {
                 volume={volume}
                 isMuted={isMuted}
                 inspectorCollapsed={inspectorCollapsed}
+                renderedExport={renderedExportForProject}
                 onTogglePlay={() => setIsPlaying((p) => !p)}
                 onSeek={handleSeek}
                 onPrevScene={handlePrevScene}
@@ -476,12 +554,19 @@ export default function App() {
             projects={projects}
             jobs={jobs}
             exports={exports}
+            agentState={agentState}
             workspace={workspace}
             activeModel={activeModel}
             storageUsedGb={storageUsedGb}
             storageLimitGb={storageLimitGb}
             onSelectSection={setActiveSection}
             onSwitchProject={handleSwitchProject}
+            onProjectCreated={async (newId) => {
+              await fetchProjectAndStudio(newId);
+              setActiveSection('research');
+            }}
+            onRefreshProject={() => fetchProjectAndStudio(project.id, true)}
+            onRefreshAgent={() => refreshAgentState(project.id)}
             onOpenSceneInEditor={(scene) => {
               handleSelectScene(scene);
               setActiveSection('editor');

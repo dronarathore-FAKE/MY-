@@ -1,0 +1,23 @@
+1
+00:00:00,000 --> 00:00:08,000
+For centuries, Mars stood silent across the void...
+
+2
+00:00:08,000 --> 00:00:18,000
+Today, the first modular habitats anchor into Arcadia Planitia.
+
+3
+00:00:18,000 --> 00:00:28,000
+Deep thermal conduits draw clean baseload power beneath the crust.
+
+4
+00:00:28,000 --> 00:00:42,000
+Under the iron skies of Mars, humanity's first permanent outpost rises...
+
+5
+00:00:42,000 --> 00:00:55,000
+Inside the lattice domes, closed-loop agriculture creates living oxygen.
+
+6
+00:00:55,000 --> 00:01:12,000
+As dust fronts sweep across the canyons, the colony lights hold steady.

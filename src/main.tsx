@@ -1,5 +1,10 @@
-import {createRoot} from 'react-dom/client';
+import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
+import { RenderCanvasPage } from './engine/RenderCanvasPage.tsx';
 import './index.css';
 
-createRoot(document.getElementById('root')!).render(<App />);
+const isRenderMode = new URLSearchParams(window.location.search).get('renderMode') === '1';
+
+createRoot(document.getElementById('root')!).render(
+  isRenderMode ? <RenderCanvasPage /> : <App />
+);

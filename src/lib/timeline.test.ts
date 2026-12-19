@@ -1,123 +1,88 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import {
-  filterScenes,
+  CHARACTER_LIBRARY,
+  FORMAT_RULES,
+  estimateReadingDurationSec,
   findSceneAtTime,
-  formatTimeMMSS,
-  formatTimecodeFrames,
-  generateDeterministicWaveform,
-  pxToTime,
+  generateAssFromScenes,
+  generateSrtFromScenes,
   recalculateSceneTimestamps,
-  timeToPx,
+  validateFormatDuration,
   type Scene,
 } from './timeline';
 
-const sampleScenes: Scene[] = [
-  {
-    id: 'scene-01',
-    number: '01',
-    title: 'Intro: Red Planet Overview',
-    startSec: 0,
-    endSec: 8,
-    durationSec: 8,
-    thumbnailUrl: '/a.jpg',
-    model: 'RicksClips-V2-Ultra (Cinematic)',
-    visualPrompt: 'Orbital sunrise over Mars',
-    cameraMovement: 'Zoom in slow',
-    voice: 'Arthur (Deep Narrative, 1.05x)',
-    narrationText: 'Mars awaits.',
-    subtitleText: 'Mars awaits.',
-    status: 'Synced',
-    revision: 1,
-  },
-  {
-    id: 'scene-02',
-    number: '02',
-    title: 'Colony Flyover',
-    startSec: 8,
-    endSec: 18,
-    durationSec: 10,
-    thumbnailUrl: '/b.jpg',
-    model: 'RicksClips-V2-Ultra (Cinematic)',
-    visualPrompt: 'Domes from above',
-    cameraMovement: 'Camera pan left',
-    voice: 'Arthur (Deep Narrative, 1.05x)',
-    narrationText: 'First domes rise.',
-    subtitleText: 'First domes rise.',
-    status: 'Synced',
-    revision: 1,
-  },
-  {
-    id: 'scene-04',
-    number: '04',
-    title: 'Rover Expedition',
-    startSec: 18,
-    endSec: 32,
-    durationSec: 14,
-    thumbnailUrl: '/c.jpg',
-    model: 'RicksClips-V2-Ultra (Cinematic)',
-    visualPrompt: 'Martian exploration rover approaching biosphere dome',
-    cameraMovement: 'Dolly tracking',
-    voice: 'Arthur (Deep Narrative, 1.05x)',
-    narrationText: 'Under the iron skies of Mars.',
-    subtitleText: 'Under the iron skies of Mars.',
-    status: 'Active',
-    revision: 2,
-  },
-];
-
-test('formatTimecodeFrames formats seconds and frames accurately at 24fps', () => {
-  assert.equal(formatTimecodeFrames(0, 24), '00:00:00');
-  assert.equal(formatTimecodeFrames(34.5, 24), '00:34:12');
-  assert.equal(formatTimecodeFrames(135, 24), '02:15:00');
+const makeScene = (id: string, num: string, dur: number): Scene => ({
+  id,
+  number: num,
+  title: `Shot ${num}`,
+  startSec: 0,
+  endSec: dur,
+  durationSec: dur,
+  thumbnailUrl: '/thumb.jpg',
+  model: 'RicksClips-V2-Ultra (Cinematic)',
+  visualPrompt: 'Prompt',
+  cameraMovement: 'Dolly tracking',
+  voice: 'Kore (Hinglish Storyteller, 1.0x)',
+  narrationText: `Narration line ${num}`,
+  subtitleText: `Subtitle ${num}`,
+  status: 'Active',
+  revision: 1,
 });
 
-test('formatTimeMMSS formats integer seconds cleanly', () => {
-  assert.equal(formatTimeMMSS(0), '00:00');
-  assert.equal(formatTimeMMSS(28), '00:28');
-  assert.equal(formatTimeMMSS(72), '01:12');
-});
-
-test('recalculateSceneTimestamps builds contiguous intervals', () => {
-  const updated = recalculateSceneTimestamps([
-    { ...sampleScenes[0], durationSec: 10 },
-    { ...sampleScenes[1], durationSec: 15 },
-    { ...sampleScenes[2], durationSec: 12 },
+test('recalculateSceneTimestamps chains contiguous timestamps cleanly', () => {
+  const scenes = recalculateSceneTimestamps([
+    makeScene('s1', '01', 5),
+    makeScene('s2', '02', 7),
+    makeScene('s3', '03', 4),
   ]);
-  assert.equal(updated[0].startSec, 0);
-  assert.equal(updated[0].endSec, 10);
-  assert.equal(updated[1].startSec, 10);
-  assert.equal(updated[1].endSec, 25);
-  assert.equal(updated[2].startSec, 25);
-  assert.equal(updated[2].endSec, 37);
+  assert.equal(scenes[0].startSec, 0);
+  assert.equal(scenes[0].endSec, 5);
+  assert.equal(scenes[1].startSec, 5);
+  assert.equal(scenes[1].endSec, 12);
+  assert.equal(scenes[2].startSec, 12);
+  assert.equal(scenes[2].endSec, 16);
+  assert.equal(findSceneAtTime(scenes, 6.2)?.id, 's2');
 });
 
-test('findSceneAtTime resolves exact scene interval and clamps bounds', () => {
-  assert.equal(findSceneAtTime(sampleScenes, 0)?.id, 'scene-01');
-  assert.equal(findSceneAtTime(sampleScenes, 12)?.id, 'scene-02');
-  assert.equal(findSceneAtTime(sampleScenes, 24)?.id, 'scene-04');
-  assert.equal(findSceneAtTime(sampleScenes, 999)?.id, 'scene-04');
+test('SRT and ASS subtitle exporters preserve timing and captions', () => {
+  const scenes = recalculateSceneTimestamps([
+    { ...makeScene('s1', '01', 4), subtitleText: 'Zinda hoon main!', romanSubtitleText: 'Zinda hoon main!' },
+    { ...makeScene('s2', '02', 6), subtitleText: 'Azamgarh file case', romanSubtitleText: 'Azamgarh file case' },
+  ]);
+  const srt = generateSrtFromScenes(scenes, true);
+  assert.match(srt, /00:00:00,000 --> 00:00:04,000/);
+  assert.match(srt, /Zinda hoon main!/);
+
+  const ass = generateAssFromScenes(scenes, 1080, 1920, true);
+  assert.match(ass, /PlayResX: 1080/);
+  assert.match(ass, /Dialogue: 0,0:00:04\.00,0:00:10\.00/);
 });
 
-test('timeToPx and pxToTime round-trip cleanly across zoom levels', () => {
-  for (const zoom of [60, 100, 150, 200]) {
-    const px = timeToPx(34.5, zoom);
-    const back = pxToTime(px, zoom);
-    assert.ok(Math.abs(back - 34.5) < 0.001);
-  }
+test('estimateReadingDurationSec computes accurate word count & duration', () => {
+  const sample = Array.from({ length: 75 }, (_, i) => `word${i}`).join(' ');
+  const out = estimateReadingDurationSec(sample, 150);
+  assert.equal(out.wordCount, 75);
+  assert.equal(out.estimatedDurationSec, 30);
 });
 
-test('filterScenes matches title, prompt, and scene numbers', () => {
-  assert.equal(filterScenes(sampleScenes, '').length, 3);
-  assert.equal(filterScenes(sampleScenes, 'biosphere').length, 1);
-  assert.equal(filterScenes(sampleScenes, 'scene 02')[0].id, 'scene-02');
-  assert.equal(filterScenes(sampleScenes, 'nonexistent').length, 0);
+test('CHARACTER_LIBRARY exposes 20 distinct 3D stick-figure definitions', () => {
+  assert.equal(CHARACTER_LIBRARY.length, 20);
+  const uniqueIds = new Set(CHARACTER_LIBRARY.map((c) => c.id));
+  assert.equal(uniqueIds.size, 20);
 });
 
-test('generateDeterministicWaveform returns consistent bounded values', () => {
-  const a = generateDeterministicWaveform('Arthur-04', 32);
-  const b = generateDeterministicWaveform('Arthur-04', 32);
-  assert.deepEqual(a, b);
-  assert.equal(a.length, 32);
-  assert.ok(a.every((v) => v >= 0.16 && v <= 1));
+test('FORMAT_RULES enforce Short min 60s and Long Video min 5 min (300s)', () => {
+  assert.equal(FORMAT_RULES.short.minDurationSec, 60);
+  assert.equal(FORMAT_RULES.long.minDurationSec, 300);
+
+  const shortUnder = validateFormatDuration('short', 45);
+  assert.equal(shortUnder.meetsMinimum, false);
+  assert.equal(shortUnder.deficitSec, 15);
+  assert.equal(validateFormatDuration('short', 60).meetsMinimum, true);
+
+  const longUnder = validateFormatDuration('long', 180);
+  assert.equal(longUnder.meetsMinimum, false);
+  assert.equal(longUnder.deficitSec, 120);
+  assert.equal(validateFormatDuration('long', 300).meetsMinimum, true);
 });

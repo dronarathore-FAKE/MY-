@@ -427,8 +427,8 @@
           "voice": "Arthur (Deep Narrative, 1.05x)",
           "narrationText": "Under the iron skies of Mars, humanity's first permanent outpost rises—not as a temporary shelter, but as a thriving new civilization.",
           "subtitleText": "Under the iron skies of Mars, humanity's first permanent outpost rises...",
-          "status": "Synthesizing",
-          "revision": 7,
+          "status": "Active",
+          "revision": 8,
           "audioSyncedAt": "2026-12-18T06:50:00Z"
         },
         {
@@ -3306,8 +3306,8 @@
       "title": "Scene 04 Synthesis",
       "taskDetail": "Rendering Scene 04",
       "nextTask": "Syncing audio track scene 05",
-      "progress": 14,
-      "etaSeconds": 52,
+      "progress": 70,
+      "etaSeconds": 18,
       "status": "running",
       "createdAt": "2026-12-18T15:02:29.825Z",
       "dismissed": false
@@ -3320,11 +3320,12 @@
       "title": "Scene 04 Synthesis",
       "taskDetail": "Rendering Scene 04",
       "nextTask": "Syncing audio track scene 05",
-      "progress": 84,
-      "etaSeconds": 10,
-      "status": "running",
+      "progress": 100,
+      "etaSeconds": 0,
+      "status": "completed",
       "createdAt": "2026-12-18T15:01:39.167Z",
-      "dismissed": false
+      "dismissed": false,
+      "completedAt": "2026-12-18T15:16:35.489Z"
     },
     {
       "id": "job-scene-04-init",
@@ -3369,6 +3370,14 @@
     }
   ],
   "notifications": [
+    {
+      "id": "notif-1797606995489-czuf",
+      "title": "Scene 04 Synthesis Completed",
+      "message": "Rendering Scene 04 finished successfully.",
+      "timestamp": "Just now",
+      "read": false,
+      "kind": "success"
+    },
     {
       "id": "notif-1797606149825",
       "title": "Regenerating Scene 04",

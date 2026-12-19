@@ -398,7 +398,7 @@ export function SceneTimeline({
             >
               <div className="flex items-center gap-1.5 shrink-0 text-[10.5px] text-[#D1D5DB] whitespace-nowrap">
                 <Mic className="w-3 h-3 text-[#8B8E98]" />
-                <span>Arthur • Scene 01–04</span>
+                <span>{(scenes[0]?.voice || 'Narration').split(' ')[0]} • Scene 01–{String(Math.max(1, scenes.length)).padStart(2, '0')}</span>
               </div>
               {showWaveforms && (
                 <div className="flex-1 h-[18px] flex items-center gap-[2px] overflow-hidden" aria-hidden="true">
